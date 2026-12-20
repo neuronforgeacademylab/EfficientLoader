@@ -1,0 +1,134 @@
+name: Package release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Git tag matching the package version
+        required: true
+        type: string
+      channel:
+        description: Artifact destination
+        required: true
+        default: validate
+        type: choice
+        options:
+          - validate
+          - testpypi
+          - pypi
+
+permissions: {}
+
+concurrency:
+  group: release-${{ inputs.release_tag }}-${{ inputs.channel }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.release_tag }}
+          persist-credentials: false
+      - name: Record the checked-out commit
+        id: source
+        run: |
+          printf 'commit=%s\n' "$(git rev-parse --verify HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Build and check distributions
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          python -m pip install build twine
+          python -m build --outdir dist/candidate
+          python tools/check_release.py dist/candidate --tag "$RELEASE_TAG"
+          python -m twine check --strict dist/candidate/*.whl dist/candidate/*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: distributions
+          path: |
+            dist/candidate/*.whl
+            dist/candidate/*.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: distribution-checksums
+          path: dist/candidate/SHA256SUMS
+          if-no-files-found: error
+
+  verify:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.13"]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.build.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: distributions
+          path: dist/candidate
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: distribution-checksums
+          path: dist/candidate
+      - name: Test the installed wheel and the tagged source
+        shell: bash
+        run: |
+          (cd dist/candidate && sha256sum -c SHA256SUMS)
+          python -m pip install --only-binary=:all: --no-deps --index-url https://download.pytorch.org/whl/cpu 'torch==2.13.0+cpu'
+          python -m pip install dist/candidate/*.whl
+          python -m pip check
+          python -I -c 'import efficientloader; from torch.utils.data import DataLoader; loader = efficientloader.AutoDataLoader(range(5), batch_size=2, num_workers=0, report=None); assert isinstance(loader, DataLoader) and [batch.tolist() for batch in loader] == [[0, 1], [2, 3], [4]]'
+          python -m unittest discover -v
+
+  publish-testpypi:
+    if: inputs.channel == 'testpypi'
+    needs: [build, verify]
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/efficientloader/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: distributions
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  publish-pypi:
+    if: inputs.channel == 'pypi'
+    needs: [build, verify]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/efficientloader/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: distributions
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

@@ -1,0 +1,7 @@
+include LICENSE README.md CHANGELOG.md
+recursive-include benchmarks *.py *.md
+recursive-include benchmarks/results *.csv *.json *.png *.svg
+recursive-include docs *.md
+recursive-include examples *.py
+recursive-include tests *.py
+include tools/check_release.py

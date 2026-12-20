@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=84.1.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "efficientloader"
+version = "0.4.0"
+description = "Memory-aware PyTorch DataLoader tuning for a real training workload"
+readme = {file = "docs/pypi.md", content-type = "text/markdown"}
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["psutil>=5.9", "setuptools>=84.1.0", "torch>=2.13.0"]
+keywords = ["pytorch", "dataloader", "cuda", "benchmark", "memory"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.optional-dependencies]
+benchmark = ["matplotlib>=3.8", "nvidia-ml-py>=12"]
+release = ["build>=1.2", "twine>=5"]
+
+[project.urls]
+Homepage = "https://github.com/neuronforgeacademylab/EfficientLoader"
+Repository = "https://github.com/neuronforgeacademylab/EfficientLoader"
+Issues = "https://github.com/neuronforgeacademylab/EfficientLoader/issues"
+Changelog = "https://github.com/neuronforgeacademylab/EfficientLoader/blob/main/CHANGELOG.md"
+
+[tool.setuptools.packages.find]
+include = ["efficientloader*"]
