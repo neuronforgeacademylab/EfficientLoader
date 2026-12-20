@@ -6,16 +6,20 @@ EfficientLoader is distributed under the [MIT License](LICENSE).
 
 ## Quick start
 
-From a checkout, install the library with `python -m pip install .`. For GPU training, install the PyTorch build for your accelerator first. The current source requires PyTorch 2.13 or newer. [PyTorch installation guide](https://pytorch.org/get-started/locally/)
+Install EfficientLoader from [PyPI](https://pypi.org/project/efficientloader/).
 
-Replace your loader import and constructor. Keep your model, optimizer, device transfers and training loop as they are.
+~~~sh
+pip install efficientloader==0.4.0
+~~~
 
-~~~diff
--from torch.utils.data import DataLoader
-+from efficientloader import AutoDataLoader
+EfficientLoader requires Python 3.10 or newer and PyTorch 2.13 or newer. For GPU training, install the PyTorch build for your accelerator first. [PyTorch installation guide](https://pytorch.org/get-started/locally/)
 
--train_loader = DataLoader(train_dataset, batch_size=512, shuffle=True)
-+train_loader = AutoDataLoader(train_dataset, batch_size=512, shuffle=True)
+Replace the `DataLoader` import and the line that creates `train_loader`. Your existing loop can iterate over `train_loader` as usual.
+
+~~~python
+from efficientloader import AutoDataLoader
+
+train_loader = AutoDataLoader(train_dataset, batch_size=512, shuffle=True)
 ~~~
 
 `AutoDataLoader` returns an ordinary PyTorch DataLoader and passes through options such as `shuffle`, `sampler`, `collate_fn`, `drop_last`, and `generator`. Before training, it prints the requested size, the estimated batch ceiling, the size it will use, and the loader settings. Inspect the result via `train_loader.batch_size`, `train_loader.num_workers`, and `train_loader.prefetch_factor`.
@@ -24,6 +28,24 @@ Replace your loader import and constructor. Keep your model, optimizer, device t
 - Use `max_workers` to cap automatically chosen workers. The default cap is four. Use `batch_bytes` to provide the estimated size of a full collated batch in bytes and skip sampling. Iterable datasets default to serial loading so worker sharding stays under the caller's control. A custom sampler or batch sampler also skips automatic sampling.
 - Explicit values such as `num_workers=2` or `pin_memory=False` override the corresponding defaults. When automatic worker selection falls back to serial loading, worker-only options are disabled. On platforms that spawn workers, keep your training entry point under `if __name__ == "__main__":` when using multiprocessing.
 - The quick start estimates host-side loading costs at construction time. CUDA training memory depends on your model, inputs, and optimizer. Use [the model-aware tuner](#benchmark-your-training-step) to measure GPU peaks, compare end-to-end throughput, or search for a different microbatch size.
+
+## Fixed-batch CUDA benchmark
+
+This synthetic benchmark used batch size 512 on Windows 11 with an RTX 4060 Laptop GPU (8 GiB VRAM), 20 logical CPUs, and PyTorch 2.11.0 with CUDA 12.8. Completed configurations were measured over three fresh-process runs.
+
+The guarded run with 16 workers and `prefetch_factor=4` failed during worker startup at 6.64 GiB of peak job commit, before its first training batch. The tuner kept batch size 512 and chose a serial loader with pinning off. It completed all three runs with medians of 2.75 GiB peak job commit, 320 MiB peak PyTorch reserved VRAM, and 5,186 samples/s.
+
+![Host headroom, job commit, and device VRAM over time for the guarded stress run and the tuner pick](benchmarks/results/batch512-windows/memory-pressure.png)
+
+In a separate matched test, removing the 35 ms synthetic collate delay increased throughput from 5,219 to 8,918 samples/s and cut wall time for 24 training batches from 2.35 to 1.38 seconds. Peak PyTorch reserved VRAM stayed at 320 MiB.
+
+![Throughput, host commit, VRAM, batch wait, and CUDA timing across completed configurations](benchmarks/results/batch512-windows/loader-performance.png)
+
+The share of measured CUDA stream time spent between batches fell from 68.5% to 50.3% when the delay was removed. The timeline shows activity on the training stream.
+
+![CUDA stream timeline showing the time between batches with and without the synthetic input delay](benchmarks/results/batch512-windows/gpu-stream-timeline.png)
+
+[Results, raw data, and SVG figures](benchmarks/results/batch512-windows/README.md) · [Reproduce the benchmark](benchmarks/README.md)
 
 ## Very large batches and resource percentages
 
@@ -138,4 +160,4 @@ Memory reserves and representative probes reduce OOM risk. Transient allocations
 
 See [the memory model and benchmarking notes](docs/memory-and-benchmarking.md) for the 512 × 16 × 4 case, measurement details and source links.
 
-The [fixed-batch CUDA benchmark](benchmarks/README.md) reproduces the host-memory pressure case and compares loader performance at the same model and batch size. See [build and release](docs/release.md) for pip installation from a wheel and release checks.
+See [build and release](docs/release.md) for pip installation from a wheel and release checks.
